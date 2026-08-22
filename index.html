@@ -6,7 +6,7 @@
     <title>LightNovel Tracker — Suivi de light novels</title>
     <meta
       name="description"
-      content="Application de suivi de light novels : ajoutez vos titres, suivez votre progression en volumes et chapitres. Données sauvegardées localement."
+      content="Application de suivi de light novels : ajoutez vos titres et vos volumes nommés, suivez votre progression en chapitres. Données sauvegardées localement."
     />
     <link
       rel="icon"
@@ -74,9 +74,10 @@
       <section class="intro container">
         <h1 class="page-title">Votre bibliothèque<br />de light novels</h1>
         <p class="lede">
-          Ajoutez vos titres, indiquez le nombre de volumes et de chapitres, et
-          suivez votre progression de lecture. Tout est sauvegardé
-          localement dans votre navigateur.
+          Ajoutez vos titres et leurs volumes, donnez un nom à chaque volume,
+          indiquez le nombre de chapitres lus. L'application calcule
+          automatiquement votre progression, par volume et pour le roman entier.
+          Tout est sauvegardé localement dans votre navigateur.
         </p>
       </section>
 
@@ -97,7 +98,7 @@
 
       <section class="container main-grid">
         <aside class="panel form-panel">
-          <h2 class="panel-title" id="form-title">Ajouter un titre</h2>
+          <h2 class="panel-title" id="form-title">Ajouter un roman</h2>
           <form id="novel-form" novalidate>
             <input type="hidden" id="novel-id" />
 
@@ -114,57 +115,22 @@
               <span class="field-error" data-error-for="f-titre"></span>
             </div>
 
-            <div class="field-row">
-              <div class="field">
-                <label for="f-volumes">Volumes (total)</label>
-                <input
-                  type="number"
-                  id="f-volumes"
-                  name="totalVolumes"
-                  min="0"
-                  step="1"
-                  inputmode="numeric"
-                  placeholder="0"
-                />
-              </div>
-              <div class="field">
-                <label for="f-chapitres">Chapitres (total)</label>
-                <input
-                  type="number"
-                  id="f-chapitres"
-                  name="totalChapters"
-                  min="0"
-                  step="1"
-                  inputmode="numeric"
-                  placeholder="0"
-                />
-              </div>
+            <div class="volumes-divider">
+              <span class="volumes-divider-label">Volumes</span>
             </div>
 
-            <div class="field">
-              <label for="f-lus">Chapitres lus</label>
-              <input
-                type="number"
-                id="f-lus"
-                name="chaptersRead"
-                min="0"
-                step="1"
-                inputmode="numeric"
-                placeholder="0"
-              />
-              <span class="field-error" data-error-for="f-lus"></span>
-            </div>
+            <div class="volume-rows" id="volume-rows"></div>
+
+            <button type="button" class="btn btn-ghost btn-block" id="btn-add-volume">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              Ajouter un volume
+            </button>
 
             <div class="form-actions">
               <button type="submit" class="btn btn-primary" id="btn-submit">
                 Ajouter
               </button>
-              <button
-                type="button"
-                class="btn btn-ghost"
-                id="btn-cancel"
-                hidden
-              >
+              <button type="button" class="btn btn-ghost" id="btn-cancel" hidden>
                 Annuler
               </button>
             </div>

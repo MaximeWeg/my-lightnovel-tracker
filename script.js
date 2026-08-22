@@ -1,11 +1,15 @@
 /* =========================================================================
    LightNovel Tracker — logique
+   Modèle : un roman possède plusieurs volumes nommés.
+   Chaque volume : { id, name, totalChapters, chaptersRead }.
+   Les totaux et le % du roman sont dérivés des volumes.
    Persistance : localStorage. Aucun backend.
    ========================================================================= */
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'lightnovel-tracker:data:v1';
+  const STORAGE_KEY = 'lightnovel-tracker:data:v2';
+  const OLD_STORAGE_KEY = 'lightnovel-tracker:data:v1';
 
   /* ---------- Theme toggle ---------- */
   (function initTheme() {
@@ -39,13 +43,28 @@
 
   function load() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      let raw = localStorage.getItem(STORAGE_KEY);
+      let migrated = false;
+      if (!raw) {
+        // migration depuis l'ancien schéma v1
+        raw = localStorage.getItem(OLD_STORAGE_KEY);
+        if (raw) migrated = true;
+      }
       if (!raw) return [];
       const data = JSON.parse(raw);
       if (!Array.isArray(data)) return [];
-      return data
+      const out = data
         .filter((n) => n && typeof n === 'object' && n.title)
-        .map(normalize);
+        .map((n) => normalize(n, migrated));
+      if (migrated) {
+        // sauvegarde dans le nouveau format puis nettoyage de l'ancienne clé
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(out));
+          localStorage.removeItem(OLD_STORAGE_KEY);
+        } catch {}
+        setTimeout(() => toast('Anciennes données converties : renommez les volumes si besoin.'), 600);
+      }
+      return out;
     } catch {
       return [];
     }
@@ -59,14 +78,67 @@
     }
   }
 
-  function normalize(n) {
+  function normalize(n, fromMigration) {
+    const id = n.id || uid();
+    let volumes;
+
+    if (Array.isArray(n.volumes)) {
+      // nouveau format
+      volumes = n.volumes.map((v) =>
+        normalizeVolume(v, { id: v.id || vid() })
+      );
+    } else if (fromMigration || n.totalVolumes !== undefined || n.totalChapters !== undefined) {
+      // migration depuis l'ancien format plat
+      const totalVolumes = toInt(n.totalVolumes, 0);
+      const totalChapters = toInt(n.totalChapters, 0);
+      const chaptersRead = toInt(n.chaptersRead, 0);
+      volumes = [];
+      if (totalVolumes <= 1) {
+        volumes.push({
+          id: vid(),
+          name: 'Volume 1 — progression importée',
+          totalChapters,
+          chaptersRead: Math.min(chaptersRead, totalChapters || chaptersRead),
+        });
+      } else {
+        for (let i = 1; i <= totalVolumes; i++) {
+          if (i === 1) {
+            volumes.push({
+              id: vid(),
+              name: 'Volume 1 — progression importée',
+              totalChapters,
+              chaptersRead: Math.min(chaptersRead, totalChapters || chaptersRead),
+            });
+          } else {
+            volumes.push({ id: vid(), name: 'Volume ' + i, totalChapters: 0, chaptersRead: 0 });
+          }
+        }
+      }
+    } else {
+      volumes = [{ id: vid(), name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }];
+    }
+
+    if (volumes.length === 0) {
+      volumes = [{ id: vid(), name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }];
+    }
+
     return {
-      id: n.id || uid(),
+      id,
       title: String(n.title).trim(),
-      totalVolumes: toInt(n.totalVolumes, 0),
-      totalChapters: toInt(n.totalChapters, 0),
-      chaptersRead: toInt(n.chaptersRead, 0),
+      volumes,
       updatedAt: n.updatedAt || Date.now(),
+    };
+  }
+
+  function normalizeVolume(v, defaults) {
+    const total = Math.max(0, toInt(v.totalChapters, 0));
+    let read = Math.max(0, toInt(v.chaptersRead, 0));
+    if (total > 0) read = Math.min(read, total); // si total inconnu (0), read autorisé tel quel
+    return {
+      id: defaults.id || vid(),
+      name: String(v.name == null ? '' : v.name).trim(),
+      totalChapters: total,
+      chaptersRead: read,
     };
   }
 
@@ -78,11 +150,21 @@
   function uid() {
     return 'n-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
   }
+  function vid() {
+    return 'v-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  }
 
-  /* ---------- Progress ---------- */
+  /* ---------- Derived totals ---------- */
+  function totalChaptersOf(n) {
+    return n.volumes.reduce((s, v) => s + v.totalChapters, 0);
+  }
+  function chaptersReadOf(n) {
+    return n.volumes.reduce((s, v) => s + v.chaptersRead, 0);
+  }
   function percent(n) {
-    if (n.totalChapters <= 0) return 0;
-    return Math.min(100, Math.round((n.chaptersRead / n.totalChapters) * 100));
+    const total = totalChaptersOf(n);
+    if (total <= 0) return 0;
+    return Math.min(100, Math.round((chaptersReadOf(n) / total) * 100));
   }
 
   /* ---------- DOM refs ---------- */
@@ -96,10 +178,11 @@
   const submitBtn = $('#btn-submit');
   const cancelBtn = $('#btn-cancel');
   const idInput = $('#novel-id');
+  const volumesListEl = $('#volume-rows');
 
   let editingId = null;
 
-  /* ---------- Rendering ---------- */
+  /* ---------- Rendering list ---------- */
   function currentList() {
     let out = novels.slice();
     const q = searchEl.value.trim().toLowerCase();
@@ -138,48 +221,48 @@
 
   function card(n) {
     const p = percent(n);
-    const complete = p >= 100;
+    const complete = p >= 100 && totalChaptersOf(n) > 0;
     const li = document.createElement('li');
     li.className = 'novel-card';
     li.dataset.id = n.id;
-    li.innerHTML = `
+
+    const li_tpl = document.createElement('template');
+    li_tpl.innerHTML = `
       <div class="card-head">
         <div class="card-title-block">
           <h3 class="card-title"></h3>
           <p class="card-meta"></p>
         </div>
         <div class="card-actions">
-          <button type="button" class="card-btn" data-act="edit" aria-label="Modifier ${escAttr(n.title)}">
+          <button type="button" class="card-btn" data-act="edit" aria-label="Modifier le roman">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
           </button>
-          <button type="button" class="card-btn danger" data-act="delete" aria-label="Supprimer ${escAttr(n.title)}">
+          <button type="button" class="card-btn danger" data-act="delete" aria-label="Supprimer le roman">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6"/></svg>
           </button>
         </div>
       </div>
       <div class="progress-block">
         <div class="progress-row">
-          <span class="progress-label">Chapitres lus</span>
+          <span class="progress-label">Progression du roman</span>
           <span class="progress-value"></span>
         </div>
         <div class="progress-track"><div class="progress-fill"></div></div>
       </div>
-      <div class="quick-update">
-        <span class="quick-label">Mettre à jour</span>
-        <div class="quick-stepper">
-          <button type="button" class="step-btn" data-act="dec" aria-label="Moins un chapitre">−</button>
-          <input type="number" class="step-input" min="0" inputmode="numeric" />
-          <button type="button" class="step-btn" data-act="inc" aria-label="Plus un chapitre">+</button>
-        </div>
-      </div>
+      <button type="button" class="volumes-toggle" data-act="toggle" aria-expanded="false">
+        <span class="toggle-text"></span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <ul class="volume-list" hidden></ul>
     `;
+    li.appendChild(li_tpl.content);
 
     // title + meta
     li.querySelector('.card-title').textContent = n.title;
     const meta = li.querySelector('.card-meta');
-    const vol = n.totalVolumes > 0 ? `${n.totalVolumes} volume${n.totalVolumes > 1 ? 's' : ''}` : '';
-    const ch = n.totalChapters > 0 ? `${n.totalChapters} chapitres` : 'total inconnu';
-    meta.textContent = complete ? '' : [vol, ch].filter(Boolean).join(' · ');
+    const volCount = n.volumes.length;
+    const total = totalChaptersOf(n);
+    meta.textContent = `${volCount} volume${volCount > 1 ? 's' : ''} · ${total > 0 ? total + ' chapitres' : 'total inconnu'}`;
 
     if (complete) {
       const badge = document.createElement('span');
@@ -189,36 +272,81 @@
     }
 
     // progress value
+    const read = chaptersReadOf(n);
     const pv = li.querySelector('.progress-value');
-    pv.textContent = `${n.chaptersRead} / ${n.totalChapters > 0 ? n.totalChapters : '?'} · ${p}%`;
+    pv.textContent = `${read} / ${total > 0 ? total : '?'} · ${p}%`;
 
     const fill = li.querySelector('.progress-fill');
     fill.style.width = p + '%';
     if (complete) fill.classList.add('complete');
 
-    // stepper
-    const input = li.querySelector('.step-input');
-    input.value = n.chaptersRead;
-    input.max = n.totalChapters > 0 ? n.totalChapters : '';
-    li.querySelector('[data-act="dec"]').disabled = n.chaptersRead <= 0;
-    li.querySelector('[data-act="inc"]').disabled =
-      n.totalChapters > 0 && n.chaptersRead >= n.totalChapters;
+    // toggle
+    const toggle = li.querySelector('[data-act="toggle"]');
+    toggle.querySelector('.toggle-text').textContent =
+      `Voir les ${volCount} volume${volCount > 1 ? 's' : ''}`;
+
+    // volume rows
+    const volList = li.querySelector('.volume-list');
+    n.volumes.forEach((v, idx) => volList.appendChild(volumeRow(n, v, idx)));
+
+    return li;
+  }
+
+  function volumeRow(n, v, idx) {
+    const total = v.totalChapters;
+    const read = v.chaptersRead;
+    const p = total > 0 ? Math.min(100, Math.round((read / total) * 100)) : 0;
+    const complete = total > 0 && read >= total;
+
+    const li = document.createElement('li');
+    li.className = 'volume-row';
+    li.dataset.vid = v.id;
+
+    const tpl = document.createElement('template');
+    tpl.innerHTML = `
+      <div class="vol-head">
+        <span class="vol-name"></span>
+        <div class="vol-stepper">
+          <button type="button" class="step-btn" data-act="vdec" aria-label="Moins un chapitre">−</button>
+          <input type="number" class="step-input vol-read" min="0" inputmode="numeric" />
+          <button type="button" class="step-btn" data-act="vinc" aria-label="Plus un chapitre">+</button>
+        </div>
+      </div>
+      <div class="vol-progress">
+        <span class="vol-progress-text"></span>
+        <div class="progress-track vol-track"><div class="progress-fill vol-fill"></div></div>
+      </div>
+    `;
+    li.appendChild(tpl.content);
+
+    const nameEl = li.querySelector('.vol-name');
+    nameEl.textContent = v.name || ('Volume ' + (idx + 1));
+    if (complete) nameEl.classList.add('is-complete');
+
+    const input = li.querySelector('.vol-read');
+    input.value = read;
+    input.max = total > 0 ? total : '';
+    li.querySelector('[data-act="vdec"]').disabled = read <= 0;
+    li.querySelector('[data-act="vinc"]').disabled = total > 0 && read >= total;
+
+    const txt = li.querySelector('.vol-progress-text');
+    txt.textContent = `${read} / ${total > 0 ? total : '?'}${total > 0 ? ' · ' + p + '%' : ''}`;
+    li.querySelector('.vol-fill').style.width = p + '%';
+    if (complete) li.querySelector('.vol-fill').classList.add('complete');
 
     return li;
   }
 
   function renderStats() {
     const count = novels.length;
-    const read = novels.reduce((s, n) => s + n.chaptersRead, 0);
-    const avg = count
-      ? Math.round(novels.reduce((s, n) => s + percent(n), 0) / count)
-      : 0;
+    const read = novels.reduce((s, n) => s + chaptersReadOf(n), 0);
+    const avg = count ? Math.round(novels.reduce((s, n) => s + percent(n), 0) / count) : 0;
     $('#stat-titres').textContent = count;
     $('#stat-lus').textContent = read;
     $('#stat-moyenne').textContent = avg + '%';
   }
 
-  /* ---------- Events: list (event delegation) ---------- */
+  /* ---------- Events: list ---------- */
   listEl.addEventListener('click', (e) => {
     const card = e.target.closest('.novel-card');
     if (!card) return;
@@ -229,73 +357,96 @@
 
     if (act === 'edit') startEdit(id);
     else if (act === 'delete') confirmDelete(id);
-    else if (act === 'inc') updateRead(id, +1);
-    else if (act === 'dec') updateRead(id, -1);
+    else if (act === 'toggle') toggleVolumes(card);
+    else if (act === 'vinc') updateVolRead(id, actEl.closest('.volume-row').dataset.vid, +1);
+    else if (act === 'vdec') updateVolRead(id, actEl.closest('.volume-row').dataset.vid, -1);
   });
 
-  // stepper input: commit on blur / Enter
   listEl.addEventListener('change', (e) => {
-    if (!e.target.classList.contains('step-input')) return;
+    if (!e.target.classList.contains('vol-read')) return;
     const card = e.target.closest('.novel-card');
     if (!card) return;
     const n = novels.find((x) => x.id === card.dataset.id);
     if (!n) return;
-    const val = Math.max(0, toInt(e.target.value, 0));
-    setRead(n, val);
+    const v = n.volumes.find((x) => x.id === e.target.closest('.volume-row').dataset.vid);
+    if (!v) return;
+    setVolRead(n, v, toInt(e.target.value, 0));
   });
   listEl.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || !e.target.classList.contains('step-input')) return;
+    if (e.key !== 'Enter' || !e.target.classList.contains('vol-read')) return;
     e.preventDefault();
     e.target.blur();
   });
 
-  function updateRead(id, delta) {
-    const n = novels.find((x) => x.id === id);
-    if (!n) return;
-    setRead(n, n.chaptersRead + delta);
+  function toggleVolumes(card) {
+    const volList = card.querySelector('.volume-list');
+    const toggle = card.querySelector('[data-act="toggle"]');
+    const hidden = volList.hidden;
+    volList.hidden = !hidden;
+    toggle.setAttribute('aria-expanded', String(hidden));
+    toggle.querySelector('.toggle-text').textContent = hidden
+      ? 'Masquer les volumes'
+      : `Voir les ${volList.children.length} volume${volList.children.length > 1 ? 's' : ''}`;
   }
 
-  function setRead(n, value) {
+  function updateVolRead(novelId, volumeId, delta) {
+    const n = novels.find((x) => x.id === novelId);
+    if (!n) return;
+    const v = n.volumes.find((x) => x.id === volumeId);
+    if (!v) return;
+    setVolRead(n, v, v.chaptersRead + delta);
+  }
+
+  function setVolRead(n, v, value) {
     let next = Math.max(0, toInt(value, 0));
-    if (n.totalChapters > 0) next = Math.min(next, n.totalChapters);
-    if (next === n.chaptersRead) {
+    if (v.totalChapters > 0) next = Math.min(next, v.totalChapters);
+    if (next === v.chaptersRead) {
       render();
       return;
     }
-    n.chaptersRead = next;
+    v.chaptersRead = next;
     n.updatedAt = Date.now();
     save();
     render();
-    if (percent(n) >= 100) toast(`« ${n.title} » terminé !`);
+    if (percent(n) >= 100 && totalChaptersOf(n) > 0) toast(`« ${n.title} » terminé !`);
   }
 
   /* ---------- Form (add / edit) ---------- */
-  const fields = {
-    titre: $('#f-titre'),
-    volumes: $('#f-volumes'),
-    chapitres: $('#f-chapitres'),
-    lus: $('#f-lus'),
-  };
+  function formValues() {
+    return {
+      title: $('#f-titre').value.trim(),
+      volumes: Array.from(volumesListEl.querySelectorAll('.volume-row-form')).map((row) => ({
+        id: row.dataset.vid || '',
+        name: row.querySelector('.v-name').value.trim(),
+        totalChapters: toInt(row.querySelector('.v-total').value, 0),
+        chaptersRead: toInt(row.querySelector('.v-read').value, 0),
+      })),
+    };
+  }
 
   formEl.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!validate()) return;
 
-    const data = {
-      title: fields.titre.value.trim(),
-      totalVolumes: toInt(fields.volumes.value, 0),
-      totalChapters: toInt(fields.chapitres.value, 0),
-      chaptersRead: toInt(fields.lus.value, 0),
-    };
+    const { title, volumes } = formValues();
+    const cleanVolumes = volumes.map((v) =>
+      normalizeVolume(v, { id: v.id || vid() })
+    );
 
     if (editingId) {
       const n = novels.find((x) => x.id === editingId);
-      Object.assign(n, data, { updatedAt: Date.now() });
-      novels = novels.map((x) => (x.id === editingId ? n : x));
-      toast('Titre modifié');
+      n.title = title;
+      n.volumes = cleanVolumes.length ? cleanVolumes : [{ id: vid(), name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }];
+      n.updatedAt = Date.now();
+      toast('Roman modifié');
     } else {
-      novels.unshift(normalize({ ...data, id: uid(), updatedAt: Date.now() }));
-      toast('Titre ajouté');
+      novels.unshift({
+        id: uid(),
+        title,
+        volumes: cleanVolumes.length ? cleanVolumes : [{ id: vid(), name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }],
+        updatedAt: Date.now(),
+      });
+      toast('Roman ajouté');
     }
     save();
     resetForm();
@@ -309,25 +460,21 @@
     if (!n) return;
     editingId = id;
     idInput.value = id;
-    fields.titre.value = n.title;
-    fields.volumes.value = n.totalVolumes || '';
-    fields.chapitres.value = n.totalChapters || '';
-    fields.lus.value = n.chaptersRead || '';
-    formTitleEl.textContent = 'Modifier le titre';
+    $('#f-titre').value = n.title;
+    renderFormVolumes(n.volumes.map((v) => ({ id: v.id, name: v.name, totalChapters: v.totalChapters, chaptersRead: v.chaptersRead })));
+    formTitleEl.textContent = 'Modifier le roman';
     submitBtn.textContent = 'Enregistrer';
     cancelBtn.hidden = false;
-    fields.titre.focus();
-    document.querySelector('.form-panel').scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
+    $('#f-titre').focus();
+    document.querySelector('.form-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function resetForm() {
     editingId = null;
     formEl.reset();
     idInput.value = '';
-    formTitleEl.textContent = 'Ajouter un titre';
+    renderFormVolumes([{ id: '', name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }]);
+    formTitleEl.textContent = 'Ajouter un roman';
     submitBtn.textContent = 'Ajouter';
     cancelBtn.hidden = true;
     clearErrors();
@@ -336,22 +483,20 @@
   function validate() {
     clearErrors();
     let ok = true;
-    const titre = fields.titre.value.trim();
-    if (!titre) {
+    const title = $('#f-titre').value.trim();
+    if (!title) {
       setError('f-titre', 'Le titre est obligatoire.');
       ok = false;
     }
-
-    const total = toInt(fields.chapitres.value, 0);
-    const read = toInt(fields.lus.value, 0);
-    if (total > 0 && read > total) {
-      setError('f-lus', `Le nombre lu ne peut pas dépasser ${total}.`);
-      ok = false;
-    }
-    if (!ok) {
-      const firstErr = document.querySelector('.field-error:not(:empty)');
-      if (firstErr) firstErr.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    const rows = Array.from(volumesListEl.querySelectorAll('.volume-row-form'));
+    rows.forEach((row, i) => {
+      const total = toInt(row.querySelector('.v-total').value, 0);
+      const read = toInt(row.querySelector('.v-read').value, 0);
+      if (total > 0 && read > total) {
+        setError('v-read-' + i, `Lu ne peut pas dépasser ${total}.`);
+        ok = false;
+      }
+    });
     return ok;
   }
 
@@ -363,10 +508,80 @@
   }
   function clearErrors() {
     document.querySelectorAll('.field-error').forEach((e) => (e.textContent = ''));
-    document.querySelectorAll('[aria-invalid]').forEach((i) =>
-      i.removeAttribute('aria-invalid')
-    );
+    document.querySelectorAll('[aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
   }
+
+  /* ---------- Dynamic volume rows in form ---------- */
+  function renderFormVolumes(volumes) {
+    volumesListEl.innerHTML = '';
+    volumes.forEach((v, i) => volumesListEl.appendChild(volumeFormRow(v, i)));
+  }
+
+  function volumeFormRow(v, idx) {
+    const row = document.createElement('div');
+    row.className = 'volume-row-form';
+    row.dataset.vid = v.id || '';
+    const tpl = document.createElement('template');
+    tpl.innerHTML = `
+      <div class="v-row-head">
+        <span class="v-row-label"></span>
+        <button type="button" class="v-remove" aria-label="Supprimer ce volume">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="field v-field-name">
+        <label>Nom du volume</label>
+        <input type="text" class="v-name" placeholder="Ex. Volume 1 — L’Apprenti" />
+      </div>
+      <div class="field-row v-row-num">
+        <div class="field">
+          <label>Chapitres (total)</label>
+          <input type="number" class="v-total" min="0" inputmode="numeric" />
+        </div>
+        <div class="field">
+          <label>Chapitres lus</label>
+          <input type="number" class="v-read" min="0" inputmode="numeric" id="v-read-${idx}" />
+          <span class="field-error" data-error-for="v-read-${idx}"></span>
+        </div>
+      </div>
+    `;
+    row.appendChild(tpl.content);
+    row.querySelector('.v-row-label').textContent = 'Volume ' + (idx + 1);
+    row.querySelector('.v-name').value = v.name || '';
+    row.querySelector('.v-total').value = v.totalChapters || '';
+    row.querySelector('.v-read').value = v.chaptersRead || '';
+    return row;
+  }
+
+  // renumber labels after add/remove
+  function renumberFormVolumes() {
+    Array.from(volumesListEl.querySelectorAll('.volume-row-form')).forEach((row, i) => {
+      row.querySelector('.v-row-label').textContent = 'Volume ' + (i + 1);
+      const read = row.querySelector('.v-read');
+      const err = row.querySelector('[data-error-for]');
+      read.id = 'v-read-' + i;
+      if (err) err.setAttribute('data-error-for', 'v-read-' + i);
+    });
+  }
+
+  $('#btn-add-volume').addEventListener('click', () => {
+    const idx = volumesListEl.querySelectorAll('.volume-row-form').length;
+    volumesListEl.appendChild(volumeFormRow({ id: '', name: '', totalChapters: 0, chaptersRead: 0 }, idx));
+    renumberFormVolumes();
+    volumesListEl.lastElementChild.querySelector('.v-name').focus();
+  });
+
+  volumesListEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.v-remove');
+    if (!btn) return;
+    const rows = volumesListEl.querySelectorAll('.volume-row-form');
+    if (rows.length <= 1) {
+      toast('Au moins un volume est requis.');
+      return;
+    }
+    btn.closest('.volume-row-form').remove();
+    renumberFormVolumes();
+  });
 
   /* ---------- Confirm delete ---------- */
   const dialog = $('#confirm-dialog');
@@ -377,11 +592,10 @@
     const n = novels.find((x) => x.id === id);
     if (!n) return;
     pendingDeleteId = id;
-    confirmMsg.textContent = `Supprimer « ${n.title} » de votre liste ? Cette action est irréversible.`;
+    confirmMsg.textContent = `Supprimer « ${n.title} » et ses ${n.volumes.length} volume(s) ? Cette action est irréversible.`;
     if (typeof dialog.showModal === 'function') {
       dialog.showModal();
     } else {
-      // fallback browsers without <dialog>
       if (confirm(`Supprimer « ${n.title} » ?`)) doDelete();
     }
   }
@@ -410,9 +624,7 @@
 
   /* ---------- Export / import ---------- */
   $('#btn-export').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(novels, null, 2)], {
-      type: 'application/json',
-    });
+    const blob = new Blob([JSON.stringify(novels, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -434,17 +646,16 @@
       try {
         const data = JSON.parse(reader.result);
         if (!Array.isArray(data)) throw new Error('format');
-        const imported = data.map(normalize);
+        const imported = data.map((n) => normalize(n, !Array.isArray(n.volumes)));
         if (imported.length === 0) {
           toast('Aucun titre dans le fichier');
           return;
         }
-        // fusion : on remplace les titres existants par titre
         const byTitle = new Map(novels.map((n) => [n.title.toLowerCase(), n]));
         imported.forEach((imp) => {
           const existing = byTitle.get(imp.title.toLowerCase());
           if (existing) {
-            Object.assign(existing, imp, { id: existing.id, updatedAt: Date.now() });
+            Object.assign(existing, { title: imp.title, volumes: imp.volumes, updatedAt: Date.now() });
           } else {
             novels.push(imp);
             byTitle.set(imp.title.toLowerCase(), imp);
@@ -474,12 +685,7 @@
     el.textContent = msg;
     clearTimeout(toastTimer);
     requestAnimationFrame(() => el.classList.add('show'));
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
-  }
-
-  /* ---------- Helpers ---------- */
-  function escAttr(s) {
-    return String(s).replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
   }
 
   /* ---------- Storage sync across tabs ---------- */
@@ -491,5 +697,6 @@
   });
 
   /* ---------- Init ---------- */
+  resetForm();
   render();
 })();
