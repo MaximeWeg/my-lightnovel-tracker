@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LightNovel Tracker — Suivi de light novels</title>
+    <meta
+      name="description"
+      content="Application de suivi de light novels : ajoutez vos titres, suivez votre progression en volumes et chapitres. Données sauvegardées localement."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237c2d12' stroke-width='1.8'%3E%3Cpath d='M4 4h11a2 2 0 0 1 2 2v14a1 1 0 0 1-1-1H4z'/%3E%3Cpath d='M8 4v16'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://api.fontshare.com" />
+    <link
+      href="https://api.fontshare.com/v2/css?f[]=boska@400,500,700&f[]=satoshi@400,500,700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#contenu">Aller au contenu</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#" aria-label="LightNovel Tracker — accueil">
+          <svg
+            class="brand-mark"
+            width="28"
+            height="28"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            aria-hidden="true"
+          >
+            <path d="M4 3.5h10.5a2 2 0 0 1 2 2V20a1.2 1.2 0 0 0-1.2-1.2H4z" />
+            <path d="M20 3.5H10.5a2 2 0 0 0-2 2V20a1.2 1.2 0 0 1 1.2-1.2H20z" />
+            <path d="M8 5.5v15" />
+          </svg>
+          <span class="brand-text">
+            <span class="brand-name">LightNovel</span>
+            <span class="brand-sub">Tracker</span>
+          </span>
+        </a>
+
+        <div class="header-actions">
+          <button
+            class="icon-btn"
+            type="button"
+            data-theme-toggle
+            aria-label="Basculer en mode sombre"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path
+                d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
+              />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="contenu">
+      <section class="intro container">
+        <h1 class="page-title">Votre bibliothèque<br />de light novels</h1>
+        <p class="lede">
+          Ajoutez vos titres, indiquez le nombre de volumes et de chapitres, et
+          suivez votre progression de lecture. Tout est sauvegardé
+          localement dans votre navigateur.
+        </p>
+      </section>
+
+      <section class="container stats-section" aria-label="Statistiques">
+        <div class="stat-card">
+          <span class="stat-label">Titres suivis</span>
+          <span class="stat-value" id="stat-titres">0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Chapitres lus</span>
+          <span class="stat-value" id="stat-lus">0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Progression moyenne</span>
+          <span class="stat-value" id="stat-moyenne">0%</span>
+        </div>
+      </section>
+
+      <section class="container main-grid">
+        <aside class="panel form-panel">
+          <h2 class="panel-title" id="form-title">Ajouter un titre</h2>
+          <form id="novel-form" novalidate>
+            <input type="hidden" id="novel-id" />
+
+            <div class="field">
+              <label for="f-titre">Titre du light novel</label>
+              <input
+                type="text"
+                id="f-titre"
+                name="titre"
+                placeholder="Ex. Mushoku Tensei"
+                autocomplete="off"
+                required
+              />
+              <span class="field-error" data-error-for="f-titre"></span>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="f-volumes">Volumes (total)</label>
+                <input
+                  type="number"
+                  id="f-volumes"
+                  name="totalVolumes"
+                  min="0"
+                  step="1"
+                  inputmode="numeric"
+                  placeholder="0"
+                />
+              </div>
+              <div class="field">
+                <label for="f-chapitres">Chapitres (total)</label>
+                <input
+                  type="number"
+                  id="f-chapitres"
+                  name="totalChapters"
+                  min="0"
+                  step="1"
+                  inputmode="numeric"
+                  placeholder="0"
+                />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="f-lus">Chapitres lus</label>
+              <input
+                type="number"
+                id="f-lus"
+                name="chaptersRead"
+                min="0"
+                step="1"
+                inputmode="numeric"
+                placeholder="0"
+              />
+              <span class="field-error" data-error-for="f-lus"></span>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="btn-submit">
+                Ajouter
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost"
+                id="btn-cancel"
+                hidden
+              >
+                Annuler
+              </button>
+            </div>
+          </form>
+        </aside>
+
+        <div class="list-wrap">
+          <div class="list-toolbar">
+            <div class="search-field">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                type="search"
+                id="search"
+                placeholder="Rechercher un titre…"
+                aria-label="Rechercher un titre"
+              />
+            </div>
+            <label class="select-field">
+              <span class="sr-only">Trier par</span>
+              <select id="sort">
+                <option value="updated">Récents</option>
+                <option value="title">Titre (A→Z)</option>
+                <option value="progress-asc">Progression croissante</option>
+                <option value="progress-desc">Progression décroissante</option>
+              </select>
+            </label>
+          </div>
+
+          <ul class="novel-list" id="novel-list" aria-live="polite"></ul>
+
+          <div class="empty-state" id="empty-state" hidden>
+            <svg
+              width="48"
+              height="48"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.4"
+              aria-hidden="true"
+            >
+              <path d="M4 4h11a2 2 0 0 1 2 2v14a1 1 0 0 1-1-1H4z" />
+              <path d="M8 4v16" />
+            </svg>
+            <p class="empty-title">Aucun titre pour le moment</p>
+            <p class="empty-sub">
+              Ajoutez votre premier light novel à l'aide du formulaire.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p>
+          Données stockées localement dans votre navigateur (localStorage). À
+          tout moment, exportez votre liste pour la sauvegarder.
+        </p>
+        <div class="footer-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-export">
+            Exporter
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-import">
+            Importer
+          </button>
+          <input
+            type="file"
+            id="import-file"
+            accept="application/json"
+            hidden
+          />
+        </div>
+      </div>
+    </footer>
+
+    <dialog class="confirm-dialog" id="confirm-dialog">
+      <form method="dialog">
+        <h3 class="confirm-title" id="confirm-title">Confirmer</h3>
+        <p class="confirm-message" id="confirm-message"></p>
+        <div class="confirm-actions">
+          <button type="button" class="btn btn-ghost" id="confirm-cancel">
+            Annuler
+          </button>
+          <button type="submit" value="default" class="btn btn-danger" id="confirm-ok">
+            Supprimer
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="script.js"></script>
+  </body>
+</html>
