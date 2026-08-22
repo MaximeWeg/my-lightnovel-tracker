@@ -171,16 +171,13 @@
   const $ = (sel) => document.querySelector(sel);
   const listEl = $('#novel-list');
   const emptyEl = $('#empty-state');
-  const formEl = $('#novel-form');
   const searchEl = $('#search');
   const sortEl = $('#sort');
-  const formTitleEl = $('#form-title');
-  const submitBtn = $('#btn-submit');
-  const cancelBtn = $('#btn-cancel');
-  const idInput = $('#novel-id');
-  const volumesListEl = $('#volume-rows');
+  const btnOpenAdd = $('#btn-open-add');
 
-  let editingId = null;
+  const NEW_ID = '__new__';
+  let editingId = null; // null | NEW_ID | novel id
+  const expandedIds = new Set(); // ids of cards showing their volumes
 
   /* ---------- Rendering list ---------- */
   function currentList() {
@@ -208,52 +205,60 @@
     const items = currentList();
     listEl.innerHTML = '';
 
-    if (items.length === 0) {
+    const frag = document.createDocumentFragment();
+
+    // draft "add novel" card, always shown first when active
+    if (editingId === NEW_ID) {
+      frag.appendChild(editCard(null));
+    }
+
+    if (items.length === 0 && editingId !== NEW_ID) {
       emptyEl.hidden = false;
     } else {
       emptyEl.hidden = true;
-      const frag = document.createDocumentFragment();
-      items.forEach((n) => frag.appendChild(card(n)));
-      listEl.appendChild(frag);
+      items.forEach((n) => {
+        frag.appendChild(n.id === editingId ? editCard(n) : card(n));
+      });
     }
+    listEl.appendChild(frag);
     renderStats();
   }
 
   function card(n) {
     const p = percent(n);
     const complete = p >= 100 && totalChaptersOf(n) > 0;
+    const expanded = expandedIds.has(n.id);
     const li = document.createElement('li');
-    li.className = 'novel-card';
+    li.className = 'novel-card' + (expanded ? ' is-expanded' : '');
     li.dataset.id = n.id;
 
     const li_tpl = document.createElement('template');
     li_tpl.innerHTML = `
-      <div class="card-head">
-        <div class="card-title-block">
-          <h3 class="card-title"></h3>
-          <p class="card-meta"></p>
+      <button type="button" class="card-expand-hit" data-act="toggle" aria-expanded="${expanded}">
+        <div class="card-head">
+          <div class="card-title-block">
+            <h3 class="card-title"></h3>
+            <p class="card-meta"></p>
+          </div>
+          <svg class="card-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </div>
-        <div class="card-actions">
-          <button type="button" class="card-btn" data-act="edit" aria-label="Modifier le roman">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-          </button>
-          <button type="button" class="card-btn danger" data-act="delete" aria-label="Supprimer le roman">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6"/></svg>
-          </button>
+        <div class="progress-block">
+          <div class="progress-row">
+            <span class="progress-label">Progression du roman</span>
+            <span class="progress-value"></span>
+          </div>
+          <div class="progress-track"><div class="progress-fill"></div></div>
         </div>
-      </div>
-      <div class="progress-block">
-        <div class="progress-row">
-          <span class="progress-label">Progression du roman</span>
-          <span class="progress-value"></span>
-        </div>
-        <div class="progress-track"><div class="progress-fill"></div></div>
-      </div>
-      <button type="button" class="volumes-toggle" data-act="toggle" aria-expanded="false">
-        <span class="toggle-text"></span>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
       </button>
-      <ul class="volume-list" hidden></ul>
+      <div class="card-actions">
+        <button type="button" class="card-btn" data-act="edit" aria-label="Modifier le roman">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+        </button>
+        <button type="button" class="card-btn danger" data-act="delete" aria-label="Supprimer le roman">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6"/></svg>
+        </button>
+      </div>
+      <ul class="volume-list"></ul>
     `;
     li.appendChild(li_tpl.content);
 
@@ -280,12 +285,8 @@
     fill.style.width = p + '%';
     if (complete) fill.classList.add('complete');
 
-    // toggle
-    const toggle = li.querySelector('[data-act="toggle"]');
-    toggle.querySelector('.toggle-text').textContent =
-      `Voir les ${volCount} volume${volCount > 1 ? 's' : ''}`;
-
-    // volume rows
+    // volume rows (only need to build them if expanded, but build anyway so
+    // toggling is instant; CSS handles the collapse)
     const volList = li.querySelector('.volume-list');
     n.volumes.forEach((v, idx) => volList.appendChild(volumeRow(n, v, idx)));
 
@@ -357,9 +358,13 @@
 
     if (act === 'edit') startEdit(id);
     else if (act === 'delete') confirmDelete(id);
-    else if (act === 'toggle') toggleVolumes(card);
+    else if (act === 'toggle') toggleVolumes(card, id);
     else if (act === 'vinc') updateVolRead(id, actEl.closest('.volume-row').dataset.vid, +1);
     else if (act === 'vdec') updateVolRead(id, actEl.closest('.volume-row').dataset.vid, -1);
+    else if (act === 'save-inline') saveInline(card);
+    else if (act === 'cancel-inline') { editingId = null; render(); }
+    else if (act === 'add-vol-inline') addInlineVolumeRow(card);
+    else if (act === 'remove-vol-inline') removeInlineVolumeRow(card, actEl);
   });
 
   listEl.addEventListener('change', (e) => {
@@ -378,15 +383,13 @@
     e.target.blur();
   });
 
-  function toggleVolumes(card) {
-    const volList = card.querySelector('.volume-list');
+  function toggleVolumes(card, id) {
+    const expanding = !card.classList.contains('is-expanded');
+    card.classList.toggle('is-expanded', expanding);
     const toggle = card.querySelector('[data-act="toggle"]');
-    const hidden = volList.hidden;
-    volList.hidden = !hidden;
-    toggle.setAttribute('aria-expanded', String(hidden));
-    toggle.querySelector('.toggle-text').textContent = hidden
-      ? 'Masquer les volumes'
-      : `Voir les ${volList.children.length} volume${volList.children.length > 1 ? 's' : ''}`;
+    if (toggle) toggle.setAttribute('aria-expanded', String(expanding));
+    if (expanding) expandedIds.add(id);
+    else expandedIds.delete(id);
   }
 
   function updateVolRead(novelId, volumeId, delta) {
@@ -411,110 +414,66 @@
     if (percent(n) >= 100 && totalChaptersOf(n) > 0) toast(`« ${n.title} » terminé !`);
   }
 
-  /* ---------- Form (add / edit) ---------- */
-  function formValues() {
-    return {
-      title: $('#f-titre').value.trim(),
-      volumes: Array.from(volumesListEl.querySelectorAll('.volume-row-form')).map((row) => ({
-        id: row.dataset.vid || '',
-        name: row.querySelector('.v-name').value.trim(),
-        totalChapters: toInt(row.querySelector('.v-total').value, 0),
-        chaptersRead: toInt(row.querySelector('.v-read').value, 0),
-      })),
-    };
-  }
-
-  formEl.addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (!validate()) return;
-
-    const { title, volumes } = formValues();
-    const cleanVolumes = volumes.map((v) =>
-      normalizeVolume(v, { id: v.id || vid() })
-    );
-
-    if (editingId) {
-      const n = novels.find((x) => x.id === editingId);
-      n.title = title;
-      n.volumes = cleanVolumes.length ? cleanVolumes : [{ id: vid(), name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }];
-      n.updatedAt = Date.now();
-      toast('Roman modifié');
-    } else {
-      novels.unshift({
-        id: uid(),
-        title,
-        volumes: cleanVolumes.length ? cleanVolumes : [{ id: vid(), name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }],
-        updatedAt: Date.now(),
-      });
-      toast('Roman ajouté');
-    }
-    save();
-    resetForm();
+  /* ---------- Inline add / edit (directly on the card) ---------- */
+  btnOpenAdd.addEventListener('click', () => {
+    editingId = NEW_ID;
     render();
+    const el = listEl.querySelector('.novel-card--edit');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.querySelector('.edit-title').focus();
+    }
   });
-
-  cancelBtn.addEventListener('click', resetForm);
 
   function startEdit(id) {
     const n = novels.find((x) => x.id === id);
     if (!n) return;
     editingId = id;
-    idInput.value = id;
-    $('#f-titre').value = n.title;
-    renderFormVolumes(n.volumes.map((v) => ({ id: v.id, name: v.name, totalChapters: v.totalChapters, chaptersRead: v.chaptersRead })));
-    formTitleEl.textContent = 'Modifier le roman';
-    submitBtn.textContent = 'Enregistrer';
-    cancelBtn.hidden = false;
-    $('#f-titre').focus();
-    document.querySelector('.form-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  function resetForm() {
-    editingId = null;
-    formEl.reset();
-    idInput.value = '';
-    renderFormVolumes([{ id: '', name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }]);
-    formTitleEl.textContent = 'Ajouter un roman';
-    submitBtn.textContent = 'Ajouter';
-    cancelBtn.hidden = true;
-    clearErrors();
-  }
-
-  function validate() {
-    clearErrors();
-    let ok = true;
-    const title = $('#f-titre').value.trim();
-    if (!title) {
-      setError('f-titre', 'Le titre est obligatoire.');
-      ok = false;
+    render();
+    const el = listEl.querySelector(`.novel-card--edit[data-id="${id}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      el.querySelector('.edit-title').focus();
     }
-    const rows = Array.from(volumesListEl.querySelectorAll('.volume-row-form'));
-    rows.forEach((row, i) => {
-      const total = toInt(row.querySelector('.v-total').value, 0);
-      const read = toInt(row.querySelector('.v-read').value, 0);
-      if (total > 0 && read > total) {
-        setError('v-read-' + i, `Lu ne peut pas dépasser ${total}.`);
-        ok = false;
-      }
-    });
-    return ok;
   }
 
-  function setError(fieldId, msg) {
-    const el = document.querySelector(`[data-error-for="${fieldId}"]`);
-    if (el) el.textContent = msg;
-    const input = document.getElementById(fieldId);
-    if (input) input.setAttribute('aria-invalid', 'true');
-  }
-  function clearErrors() {
-    document.querySelectorAll('.field-error').forEach((e) => (e.textContent = ''));
-    document.querySelectorAll('[aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
-  }
+  function editCard(n) {
+    const li = document.createElement('li');
+    li.className = 'novel-card novel-card--edit';
+    if (n) li.dataset.id = n.id;
 
-  /* ---------- Dynamic volume rows in form ---------- */
-  function renderFormVolumes(volumes) {
-    volumesListEl.innerHTML = '';
-    volumes.forEach((v, i) => volumesListEl.appendChild(volumeFormRow(v, i)));
+    const tpl = document.createElement('template');
+    tpl.innerHTML = `
+      <div class="field">
+        <label>Titre du light novel</label>
+        <input type="text" class="edit-title" placeholder="Ex. Mushoku Tensei" autocomplete="off" />
+        <span class="field-error" data-error="title"></span>
+      </div>
+      <div class="volumes-divider">
+        <span class="volumes-divider-label">Volumes</span>
+      </div>
+      <div class="volume-rows-edit"></div>
+      <button type="button" class="btn btn-ghost btn-block" data-act="add-vol-inline">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        Ajouter un volume
+      </button>
+      <div class="form-actions">
+        <button type="button" class="btn btn-primary" data-act="save-inline"></button>
+        <button type="button" class="btn btn-ghost" data-act="cancel-inline">Annuler</button>
+      </div>
+    `;
+    li.appendChild(tpl.content);
+
+    li.querySelector('.edit-title').value = n ? n.title : '';
+    li.querySelector('[data-act="save-inline"]').textContent = n ? 'Enregistrer' : 'Ajouter';
+
+    const rowsWrap = li.querySelector('.volume-rows-edit');
+    const vols = n
+      ? n.volumes.map((v) => ({ id: v.id, name: v.name, totalChapters: v.totalChapters, chaptersRead: v.chaptersRead }))
+      : [{ id: '', name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }];
+    vols.forEach((v, i) => rowsWrap.appendChild(volumeFormRow(v, i)));
+
+    return li;
   }
 
   function volumeFormRow(v, idx) {
@@ -525,7 +484,7 @@
     tpl.innerHTML = `
       <div class="v-row-head">
         <span class="v-row-label"></span>
-        <button type="button" class="v-remove" aria-label="Supprimer ce volume">
+        <button type="button" class="v-remove" data-act="remove-vol-inline" aria-label="Supprimer ce volume">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
@@ -540,8 +499,8 @@
         </div>
         <div class="field">
           <label>Chapitres lus</label>
-          <input type="number" class="v-read" min="0" inputmode="numeric" id="v-read-${idx}" />
-          <span class="field-error" data-error-for="v-read-${idx}"></span>
+          <input type="number" class="v-read" min="0" inputmode="numeric" />
+          <span class="field-error" data-error="read"></span>
         </div>
       </div>
     `;
@@ -553,35 +512,90 @@
     return row;
   }
 
-  // renumber labels after add/remove
-  function renumberFormVolumes() {
-    Array.from(volumesListEl.querySelectorAll('.volume-row-form')).forEach((row, i) => {
+  function renumberInlineVolumes(card) {
+    Array.from(card.querySelectorAll('.volume-row-form')).forEach((row, i) => {
       row.querySelector('.v-row-label').textContent = 'Volume ' + (i + 1);
-      const read = row.querySelector('.v-read');
-      const err = row.querySelector('[data-error-for]');
-      read.id = 'v-read-' + i;
-      if (err) err.setAttribute('data-error-for', 'v-read-' + i);
     });
   }
 
-  $('#btn-add-volume').addEventListener('click', () => {
-    const idx = volumesListEl.querySelectorAll('.volume-row-form').length;
-    volumesListEl.appendChild(volumeFormRow({ id: '', name: '', totalChapters: 0, chaptersRead: 0 }, idx));
-    renumberFormVolumes();
-    volumesListEl.lastElementChild.querySelector('.v-name').focus();
-  });
+  function addInlineVolumeRow(card) {
+    const wrap = card.querySelector('.volume-rows-edit');
+    const idx = wrap.querySelectorAll('.volume-row-form').length;
+    wrap.appendChild(volumeFormRow({ id: '', name: '', totalChapters: 0, chaptersRead: 0 }, idx));
+    renumberInlineVolumes(card);
+    wrap.lastElementChild.querySelector('.v-name').focus();
+  }
 
-  volumesListEl.addEventListener('click', (e) => {
-    const btn = e.target.closest('.v-remove');
-    if (!btn) return;
-    const rows = volumesListEl.querySelectorAll('.volume-row-form');
+  function removeInlineVolumeRow(card, btn) {
+    const wrap = card.querySelector('.volume-rows-edit');
+    const rows = wrap.querySelectorAll('.volume-row-form');
     if (rows.length <= 1) {
       toast('Au moins un volume est requis.');
       return;
     }
     btn.closest('.volume-row-form').remove();
-    renumberFormVolumes();
-  });
+    renumberInlineVolumes(card);
+  }
+
+  function validateInline(card) {
+    let ok = true;
+    const titleInput = card.querySelector('.edit-title');
+    const titleErr = card.querySelector('[data-error="title"]');
+    titleInput.removeAttribute('aria-invalid');
+    if (titleErr) titleErr.textContent = '';
+    if (!titleInput.value.trim()) {
+      titleInput.setAttribute('aria-invalid', 'true');
+      if (titleErr) titleErr.textContent = 'Le titre est obligatoire.';
+      ok = false;
+    }
+    card.querySelectorAll('.volume-row-form').forEach((row) => {
+      const readInput = row.querySelector('.v-read');
+      const readErr = row.querySelector('[data-error="read"]');
+      readInput.removeAttribute('aria-invalid');
+      if (readErr) readErr.textContent = '';
+      const total = toInt(row.querySelector('.v-total').value, 0);
+      const read = toInt(readInput.value, 0);
+      if (total > 0 && read > total) {
+        readInput.setAttribute('aria-invalid', 'true');
+        if (readErr) readErr.textContent = `Lu ne peut pas dépasser ${total}.`;
+        ok = false;
+      }
+    });
+    return ok;
+  }
+
+  function saveInline(card) {
+    if (!validateInline(card)) return;
+    const title = card.querySelector('.edit-title').value.trim();
+    const volumes = Array.from(card.querySelectorAll('.volume-row-form')).map((row) => ({
+      id: row.dataset.vid || '',
+      name: row.querySelector('.v-name').value.trim(),
+      totalChapters: toInt(row.querySelector('.v-total').value, 0),
+      chaptersRead: toInt(row.querySelector('.v-read').value, 0),
+    }));
+    const cleanVolumes = volumes.map((v) => normalizeVolume(v, { id: v.id || vid() }));
+    const finalVolumes = cleanVolumes.length
+      ? cleanVolumes
+      : [{ id: vid(), name: 'Volume 1', totalChapters: 0, chaptersRead: 0 }];
+
+    if (editingId === NEW_ID) {
+      const created = { id: uid(), title, volumes: finalVolumes, updatedAt: Date.now() };
+      novels.unshift(created);
+      expandedIds.add(created.id);
+      toast('Roman ajouté');
+    } else {
+      const n = novels.find((x) => x.id === editingId);
+      if (n) {
+        n.title = title;
+        n.volumes = finalVolumes;
+        n.updatedAt = Date.now();
+        toast('Roman modifié');
+      }
+    }
+    editingId = null;
+    save();
+    render();
+  }
 
   /* ---------- Confirm delete ---------- */
   const dialog = $('#confirm-dialog');
@@ -611,7 +625,7 @@
     if (!pendingDeleteId) return;
     const n = novels.find((x) => x.id === pendingDeleteId);
     novels = novels.filter((x) => x.id !== pendingDeleteId);
-    if (editingId === pendingDeleteId) resetForm();
+    if (editingId === pendingDeleteId) editingId = null;
     save();
     render();
     if (n) toast(`« ${n.title} » supprimé`);
@@ -697,6 +711,5 @@
   });
 
   /* ---------- Init ---------- */
-  resetForm();
   render();
 })();

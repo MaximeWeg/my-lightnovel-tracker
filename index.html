@@ -81,7 +81,7 @@
         </p>
       </section>
 
-      <section class="container stats-section" aria-label="Statistiques">
+      <section class="container container--wide stats-section" aria-label="Statistiques">
         <div class="stat-card">
           <span class="stat-label">Titres suivis</span>
           <span class="stat-value" id="stat-titres">0</span>
@@ -96,100 +96,62 @@
         </div>
       </section>
 
-      <section class="container main-grid">
-        <aside class="panel form-panel">
-          <h2 class="panel-title" id="form-title">Ajouter un roman</h2>
-          <form id="novel-form" novalidate>
-            <input type="hidden" id="novel-id" />
-
-            <div class="field">
-              <label for="f-titre">Titre du light novel</label>
-              <input
-                type="text"
-                id="f-titre"
-                name="titre"
-                placeholder="Ex. Mushoku Tensei"
-                autocomplete="off"
-                required
-              />
-              <span class="field-error" data-error-for="f-titre"></span>
-            </div>
-
-            <div class="volumes-divider">
-              <span class="volumes-divider-label">Volumes</span>
-            </div>
-
-            <div class="volume-rows" id="volume-rows"></div>
-
-            <button type="button" class="btn btn-ghost btn-block" id="btn-add-volume">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-              Ajouter un volume
-            </button>
-
-            <div class="form-actions">
-              <button type="submit" class="btn btn-primary" id="btn-submit">
-                Ajouter
-              </button>
-              <button type="button" class="btn btn-ghost" id="btn-cancel" hidden>
-                Annuler
-              </button>
-            </div>
-          </form>
-        </aside>
-
-        <div class="list-wrap">
-          <div class="list-toolbar">
-            <div class="search-field">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
-              <input
-                type="search"
-                id="search"
-                placeholder="Rechercher un titre…"
-                aria-label="Rechercher un titre"
-              />
-            </div>
-            <label class="select-field">
-              <span class="sr-only">Trier par</span>
-              <select id="sort">
-                <option value="updated">Récents</option>
-                <option value="title">Titre (A→Z)</option>
-                <option value="progress-asc">Progression croissante</option>
-                <option value="progress-desc">Progression décroissante</option>
-              </select>
-            </label>
-          </div>
-
-          <ul class="novel-list" id="novel-list" aria-live="polite"></ul>
-
-          <div class="empty-state" id="empty-state" hidden>
+      <section class="container container--wide list-section">
+        <div class="list-toolbar">
+          <div class="search-field">
             <svg
-              width="48"
-              height="48"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              stroke-width="1.4"
+              stroke-width="2"
               aria-hidden="true"
             >
-              <path d="M4 4h11a2 2 0 0 1 2 2v14a1 1 0 0 1-1-1H4z" />
-              <path d="M8 4v16" />
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" />
             </svg>
-            <p class="empty-title">Aucun titre pour le moment</p>
-            <p class="empty-sub">
-              Ajoutez votre premier light novel à l'aide du formulaire.
-            </p>
+            <input
+              type="search"
+              id="search"
+              placeholder="Rechercher un titre…"
+              aria-label="Rechercher un titre"
+            />
           </div>
+          <label class="select-field">
+            <span class="sr-only">Trier par</span>
+            <select id="sort">
+              <option value="updated">Récents</option>
+              <option value="title">Titre (A→Z)</option>
+              <option value="progress-asc">Progression croissante</option>
+              <option value="progress-desc">Progression décroissante</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-primary" id="btn-open-add">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            Ajouter un roman
+          </button>
+        </div>
+
+        <ul class="novel-grid" id="novel-list" aria-live="polite"></ul>
+
+        <div class="empty-state" id="empty-state" hidden>
+          <svg
+            width="48"
+            height="48"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            aria-hidden="true"
+          >
+            <path d="M4 4h11a2 2 0 0 1 2 2v14a1 1 0 0 1-1-1H4z" />
+            <path d="M8 4v16" />
+          </svg>
+          <p class="empty-title">Aucun titre pour le moment</p>
+          <p class="empty-sub">
+            Ajoutez votre premier light novel avec le bouton « Ajouter un roman ».
+          </p>
         </div>
       </section>
     </main>
